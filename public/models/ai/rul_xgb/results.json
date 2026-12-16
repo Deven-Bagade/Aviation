@@ -1,0 +1,33 @@
+{
+  "algorithm": "xgboost",
+  "task": "rul_estimator",
+  "n_train": 128318,
+  "n_test": 32080,
+  "metrics": {
+    "test_rmse_hours": 47.834456763992314,
+    "test_mae_hours": 7.857016563415527,
+    "test_r2": 0.9734196662902832,
+    "test_r2_log": 0.996727705001831,
+    "test_mae_hours_under_500h": 4.8112969398498535,
+    "train_time_sec": 12.738027572631836
+  },
+  "feature_importance": {
+    "rpm": 0.0005016736686229706,
+    "cht": 0.0034790076315402985,
+    "egt": 0.005237138364464045,
+    "oilPressure": 0.030537428334355354,
+    "oilTemperature": 0.0009344128775410354,
+    "fuelFlow": 0.0011768541298806667,
+    "vibration": 0.22389377653598785,
+    "batteryVoltage": 0.09053459018468857,
+    "alternatorCurrent": 0.17309054732322693,
+    "throttle": 0.001176870777271688,
+    "chtResidual": 0.18205629289150238,
+    "egtResidual": 0.047057248651981354,
+    "oilPressureResidual": 0.11761816591024399,
+    "oilTemperatureResidual": 0.0017684667836874723,
+    "vibrationResidual": 0.07322501391172409,
+    "fuelFlowResidual": 0.0014960046391934156,
+    "degradation": 0.04621646925806999
+  }
+}

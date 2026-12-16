@@ -1,0 +1,27 @@
+{
+  "features": [
+    "rpm",
+    "cht",
+    "egt",
+    "oilPressure",
+    "oilTemperature",
+    "fuelFlow",
+    "vibration",
+    "batteryVoltage",
+    "alternatorCurrent",
+    "throttle",
+    "chtResidual",
+    "egtResidual",
+    "oilPressureResidual",
+    "oilTemperatureResidual",
+    "vibrationResidual",
+    "fuelFlowResidual",
+    "degradation"
+  ],
+  "input_name": "input",
+  "output_name": "variable",
+  "output_unit": "hours",
+  "output_transform": "log1p",
+  "degradation_scaling": "overallDegradation / 100 (0..1)",
+  "note": "Trained by scripts/train_xgb.py on data from src/simulation/telemetryEngine.ts."
+}

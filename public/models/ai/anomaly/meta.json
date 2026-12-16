@@ -1,0 +1,1 @@
+{"threshold":0.0016939376015216113,"features":["rpm","cht","egt","oilPressure","oilTemperature","fuelFlow","vibration","batteryVoltage","alternatorCurrent","throttle","chtResidual","egtResidual","oilPressureResidual","oilTemperatureResidual","vibrationResidual","fuelFlowResidual"]}

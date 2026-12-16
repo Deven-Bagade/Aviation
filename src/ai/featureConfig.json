@@ -1,0 +1,84 @@
+{
+  "features": [
+    {
+      "key": "rpm",
+      "min": 0,
+      "max": 4000
+    },
+    {
+      "key": "cht",
+      "min": 50,
+      "max": 260
+    },
+    {
+      "key": "egt",
+      "min": 300,
+      "max": 950
+    },
+    {
+      "key": "oilPressure",
+      "min": 0,
+      "max": 7
+    },
+    {
+      "key": "oilTemperature",
+      "min": 30,
+      "max": 150
+    },
+    {
+      "key": "fuelFlow",
+      "min": 0,
+      "max": 40
+    },
+    {
+      "key": "vibration",
+      "min": 0,
+      "max": 8
+    },
+    {
+      "key": "batteryVoltage",
+      "min": 18,
+      "max": 32
+    },
+    {
+      "key": "alternatorCurrent",
+      "min": -20,
+      "max": 60
+    },
+    {
+      "key": "throttle",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "key": "chtResidual",
+      "min": -11.325,
+      "max": 41.937
+    },
+    {
+      "key": "egtResidual",
+      "min": -30.923,
+      "max": 111.55
+    },
+    {
+      "key": "oilPressureResidual",
+      "min": -1.967,
+      "max": 0.447
+    },
+    {
+      "key": "oilTemperatureResidual",
+      "min": -4.459,
+      "max": 22.847
+    },
+    {
+      "key": "vibrationResidual",
+      "min": -0.724,
+      "max": 3.609
+    },
+    {
+      "key": "fuelFlowResidual",
+      "min": -2.284,
+      "max": 5.323
+    }
+  ]
+}
