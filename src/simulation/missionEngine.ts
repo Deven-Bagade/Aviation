@@ -1,4 +1,5 @@
 import {
+  EngineCommand,
   MissionEvent,
   MissionProfile,
   MissionRuntimeState,
@@ -11,7 +12,28 @@ type MissionEventListener = (
   event: MissionEvent
 ) => void;
 
+type CommandTarget = { executeCommand: (command: EngineCommand) => void };
+
 export class MissionEngine {
+  /*
+   * The airframe whose engine this mission drives. Defaults to the
+   * primary simulator; the fleet lets the operator fly a mission on
+   * any selected UAV.
+   */
+  private target: CommandTarget = telemetryEngine;
+  private targetId = "UAV-01";
+
+  public setTarget(id: string, target: CommandTarget): boolean {
+    if (this.state.running) return false;
+    this.target = target;
+    this.targetId = id;
+    return true;
+  }
+
+  public getTargetId(): string {
+    return this.targetId;
+  }
+
   private profile:
     | MissionProfile
     | null = null;
@@ -356,11 +378,11 @@ export class MissionEngine {
       return;
     }
 
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "START",
     });
 
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_THROTTLE",
       value: stage.throttle,
     });
@@ -368,7 +390,7 @@ export class MissionEngine {
     if (
       stage.name === "HIGH_LOAD"
     ) {
-      telemetryEngine.executeCommand({
+      this.target.executeCommand({
         type: "SET_MODE",
         value: "HIGH LOAD",
       });
@@ -376,12 +398,12 @@ export class MissionEngine {
       stage.name === "CRUISE" ||
       stage.name === "LOITER"
     ) {
-      telemetryEngine.executeCommand({
+      this.target.executeCommand({
         type: "SET_MODE",
         value: "CRUISE",
       });
     } else {
-      telemetryEngine.executeCommand({
+      this.target.executeCommand({
         type: "SET_MODE",
         value: "IDLE",
       });
@@ -393,7 +415,7 @@ export class MissionEngine {
      * variable and therefore the thermodynamic model sees
      * mission altitude directly.
      */
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_MANUAL_OVERRIDE",
       field: "altitude",
       enabled: true,
@@ -426,7 +448,7 @@ export class MissionEngine {
         stage.altitudeStartM) *
         progress;
 
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_MANUAL_OVERRIDE",
       field: "altitude",
       enabled: true,
@@ -436,7 +458,7 @@ export class MissionEngine {
     /*
      * Keep stage throttle under mission control.
      */
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_THROTTLE",
       value: stage.throttle,
     });
@@ -526,14 +548,14 @@ export class MissionEngine {
         "MISSION_COMPLETED",
     });
 
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_MANUAL_OVERRIDE",
       field: "altitude",
       enabled: false,
       value: 0,
     });
 
-    telemetryEngine.executeCommand({
+    this.target.executeCommand({
       type: "SET_THROTTLE",
       value: 0,
     });

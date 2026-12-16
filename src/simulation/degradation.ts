@@ -1,4 +1,6 @@
 
+import { subsystemScores } from "../health";
+
 import {
   DegradationState,
   FaultType,
@@ -28,15 +30,16 @@ const SUBSYSTEM_KEYS: SubsystemKey[] = [
 
 // Prototype heuristic constants.
 // These are simulation values, not real engine certification data.
-const BASE_WEAR_PER_HOUR = 1.5;
-const STRESS_WEAR_PER_HOUR = 55;
+const BASE_WEAR_PER_HOUR = 0.06; // healthy engine: ~1,600 h to 100 % wear
+const STRESS_WEAR_PER_HOUR = 9;
 const RATE_SMOOTHING = 0.08;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function faultStressBonus(
+// Kept for reference / offline experiments (not used by the estimator).
+export function faultStressBonus(
   subsystem: SubsystemKey,
   fault: FaultType
 ): number {
@@ -96,96 +99,31 @@ function instantaneousScore(
   subsystem: SubsystemKey,
   t: Telemetry
 ): number {
+  // Uses the same physics-informed subsystem scores as the Engine
+  // Health Index (src/health.ts), so wear and health always agree.
+  const scores = subsystemScores(t);
+  const get = (k: string) => scores.find((s) => s.key === k)?.score ?? 100;
+
   switch (subsystem) {
-    case "THERMAL_COOLING": {
-      const chtScore =
-        100 - clamp((t.cht - 160) * 2.2, 0, 100);
-
-      const egtScore =
-        100 - clamp((t.egt - 750) * 0.7, 0, 100);
-
-      return Math.min(chtScore, egtScore);
-    }
-
-    case "LUBRICATION": {
-      const pressureScore =
-        100 - clamp(
-          (3.0 - t.oilPressure) * 40,
-          0,
-          100
-        );
-
-      const tempScore =
-        100 - clamp(
-          (t.oilTemperature - 110) * 3.5,
-          0,
-          100
-        );
-
-      return Math.min(pressureScore, tempScore);
-    }
-
+    case "THERMAL_COOLING":
+      return get("THERMAL");
+    case "LUBRICATION":
+      return get("LUBRICATION");
     case "MECHANICAL_VIBRATION":
-      return (
-        100 -
-        clamp(
-          (t.vibration - 2.0) * 30,
-          0,
-          100
-        )
-      );
-
-    case "FUEL_INJECTION": {
-      const expectedFuelFlow =
-        6 + t.throttle * 20;
-
-      const deviation =
-        Math.abs(
-          t.fuelFlow - expectedFuelFlow
-        );
-
-      return (
-        100 -
-        clamp(
-          deviation * 6,
-          0,
-          100
-        )
-      );
+      return get("MECHANICAL");
+    case "FUEL_INJECTION":
+      return get("FUEL");
+    case "ELECTRICAL_IGNITION":
+      return t.engineState === "RUNNING" ? get("ELECTRICAL") : 100;
+    case "SENSORS": {
+      // Sensor plausibility: readings outside physical limits or
+      // inconsistent with each other point at a sensor problem.
+      const implausible =
+        !Number.isFinite(t.cht) || t.cht < -40 || t.cht > 400 ||
+        !Number.isFinite(t.oilPressure) || t.oilPressure < 0 || t.oilPressure > 10 ||
+        !Number.isFinite(t.vibration) || t.vibration < 0;
+      return implausible ? 30 : 99;
     }
-
-    case "ELECTRICAL_IGNITION": {
-      const voltageScore =
-        100 -
-        clamp(
-          Math.abs(
-            t.batteryVoltage - 27.5
-          ) * 18,
-          0,
-          100
-        );
-
-      const alternatorScore =
-        t.engineState === "RUNNING"
-          ? 100 -
-            clamp(
-              (15 - t.alternatorCurrent) * 5,
-              0,
-              100
-            )
-          : 100;
-
-      return Math.min(
-        voltageScore,
-        alternatorScore
-      );
-    }
-
-    case "SENSORS":
-      return t.fault === "SENSOR_FAULT"
-        ? 35
-        : 98;
-
     default:
       return 100;
   }
@@ -424,12 +362,10 @@ export function updateDegradation(
           telemetry
         );
 
+      // The estimator only sees sensor data (never the simulator's
+      // injected-fault ground truth), exactly like real hardware.
       const stress =
-        stressFromScore(score) +
-        faultStressBonus(
-          s.key,
-          telemetry.fault
-        );
+        stressFromScore(score);
 
       const instantaneousWearRate =
         BASE_WEAR_PER_HOUR +

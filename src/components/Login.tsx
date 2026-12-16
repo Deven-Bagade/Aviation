@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 
+import { initializeAdmin, needsSetup } from "../auth/authStore";
+
 export default function Login() {
+  const setup = needsSetup();
   const { login } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -13,41 +16,46 @@ export default function Login() {
     setSubmitting(true);
     setError(null);
 
-    const ok = await login(username, password);
-
-    setSubmitting(false);
-    if (!ok) setError("Invalid username or password.");
+    try {
+      if (setup) await initializeAdmin(username, password);
+      if (!await login(username, password)) setError("Invalid username or password.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to open this local workspace.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="login-screen">
       <form className="login-card" onSubmit={handleSubmit}>
         <div className="login-brand">
-          <div className="app-brand-mark">DT</div>
+          <div className="app-brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
           <div>
             <h1>UAV Engine Digital Twin</h1>
-            <span>Sign in to continue</span>
+            <span>{setup ? "Create the first local administrator account" : "Sign in to your local simulator"}</span>
           </div>
         </div>
 
         <label>
           Username
-          <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+          <input type="text" required autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
         </label>
 
         <label>
           Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input type="password" required minLength={setup ? 12 : undefined} autoComplete={setup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
 
         {error && <div className="login-error">{error}</div>}
 
         <button type="submit" className="primary-button" disabled={submitting}>
-          {submitting ? "Signing in..." : "Sign in"}
+          {submitting ? "Opening…" : setup ? "Create local account" : "Sign in"}
         </button>
 
         <p className="login-hint">
-          First run? Default account: <code>admin / admin123</code> — change this before your demo.
+          {setup && "Choose a password of 12 or more characters. "}
+          <a href="./pitch.html">Explore the offline evidence demo</a>
         </p>
       </form>
     </div>

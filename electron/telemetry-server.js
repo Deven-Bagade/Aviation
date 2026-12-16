@@ -42,6 +42,9 @@ function buildHttpServer() {
 }
 
 function startTelemetryServer() {
+  if (!["127.0.0.1", "::1", "localhost"].includes(HOST) && !isAuthEnabled()) {
+    throw new Error("A shared secret is required to bind telemetry outside loopback.");
+  }
   const httpServer = buildHttpServer();
   const wss = new WebSocket.Server({ server: httpServer, maxPayload: 8 * 1024 });
 

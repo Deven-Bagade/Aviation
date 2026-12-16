@@ -2,7 +2,7 @@
  * LOCAL AUTHENTICATION + ROLE-BASED AUTHORIZATION
  * ============================================================
  * Self-contained, local-only auth for the GCS desktop app — no
- * backend required. Passwords are hashed (SHA-256 + per-user
+ * backend required. Passwords are hashed (PBKDF2 for new accounts + per-user
  * salt) via Web Crypto, never stored in plaintext. Session
  * tokens are HMAC-signed with a per-install secret so a user
  * can't escalate their own role by hand-editing sessionStorage.
@@ -26,6 +26,7 @@ type StoredUser = {
   role: Role;
   salt: string;
   hash: string;
+  scheme?: "pbkdf2-v1";
 };
 
 type Session = {
@@ -85,23 +86,35 @@ function writeUsers(users: StoredUser[]): void {
   localStorage.setItem(USERS_KEY, JSON.stringify(users));
 }
 
-async function ensureSeeded(): Promise<void> {
-  if (readUsers().length > 0) return;
+async function derivePassword(salt: string, password: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", hash: "SHA-256", salt: encoder.encode(salt), iterations: 600000
+  }, key, 256);
+  return toHex(bits);
+}
+
+export function needsSetup(): boolean {
+  return localStorage.getItem(USERS_KEY) === null;
+}
+
+export async function initializeAdmin(username: string, password: string): Promise<void> {
+  if (!username.trim() || password.length < 12) throw new Error("Enter a username and at least 12 password characters.");
   const salt = randomHex(16);
-  const hash = await sha256Hex(salt + "admin123");
-  writeUsers([{ username: "admin", role: "ADMIN", salt, hash }]);
-  console.warn(
-    "[auth] No users found — seeded default account admin / admin123. Change this before your demo."
-  );
+  const hash = await derivePassword(salt, password);
+  await navigator.locks.request(USERS_KEY, () => {
+    if (!needsSetup()) throw new Error("An account already exists. Reload and sign in.");
+    writeUsers([{ username: username.trim(), role: "ADMIN", salt, hash, scheme: "pbkdf2-v1" }]);
+  });
 }
 
 export async function login(username: string, password: string): Promise<AuthUser | null> {
-  await ensureSeeded();
   const users = readUsers();
   const record = users.find((u) => u.username.toLowerCase() === username.trim().toLowerCase());
   if (!record) return null;
 
-  const hash = await sha256Hex(record.salt + password);
+  const hash = record.scheme ? await derivePassword(record.salt, password) : await sha256Hex(record.salt + password);
   if (hash !== record.hash) return null;
 
   const session: Session = { username: record.username, role: record.role, issuedAt: Date.now() };
@@ -140,14 +153,14 @@ export async function getCurrentSession(): Promise<AuthUser | null> {
 }
 
 export async function addUser(username: string, password: string, role: Role): Promise<boolean> {
-  await ensureSeeded();
   const users = readUsers();
   const trimmed = username.trim();
   if (!trimmed || users.some((u) => u.username.toLowerCase() === trimmed.toLowerCase())) return false;
 
   const salt = randomHex(16);
-  const hash = await sha256Hex(salt + password);
-  users.push({ username: trimmed, role, salt, hash });
+  if (password.length < 12) return false;
+  const hash = await derivePassword(salt, password);
+  users.push({ username: trimmed, role, salt, hash, scheme: "pbkdf2-v1" });
   writeUsers(users);
   return true;
 }

@@ -1,18 +1,19 @@
 import * as tf from "@tensorflow/tfjs";
 import faultLabels from "./faultLabels.json";
 import { buildFeatureVector, FEATURE_KEYS } from "./features";
+import { getExpected } from "./physicsResidual";
 import { AnomalyResult, FaultPrediction, RulEstimate } from "./types";
 import { DegradationState, Telemetry } from "../types";
 
 // src/ai/models.ts
 
-const MODEL_BASE = "/models/ai";
+const MODEL_BASE = `${import.meta.env.BASE_URL}models/ai`;
 
 let anomalyModel: tf.LayersModel | null = null;
 let anomalyMeta: { threshold: number } | null = null;
 let classifierModel: tf.LayersModel | null = null;
 let rulModel: tf.LayersModel | null = null;
-let rulMeta: { scale: number } | null = null;
+let rulMeta: { scale: number; transform?: string } | null = null;
 
 let loaded = false;
 let loadPromise: Promise<boolean> | null = null;
@@ -118,32 +119,45 @@ export function runFaultClassification(t: Telemetry): FaultPrediction | null {
   return { label: distribution[0].label, confidence: distribution[0].probability, distribution };
 }
 
-// Occlusion-based feature attribution for the classifier: how much does clamping
-// each feature to a neutral value drop the predicted class's probability.
+// Counterfactual feature attribution for the classifier: for each input,
+// how much does the predicted class's probability drop when that input is
+// replaced by what a HEALTHY engine would show right now (expected value
+// from the physics twin, zero residual)? This answers "which readings made
+// the model decide this".
 export function runFaultAttribution(t: Telemetry): { key: string; contribution: number }[] | null {
   if (!classifierModel) return null;
 
   const base = buildFeatureVector(t);
-  const baseInput = tf.tensor2d([base]);
-  const baseOut = classifierModel.predict(baseInput) as tf.Tensor;
-  const baseProbs = Array.from(baseOut.dataSync());
-  const predictedClass = baseProbs.indexOf(Math.max(...baseProbs));
-  baseInput.dispose();
-  baseOut.dispose();
-
-  const contributions = FEATURE_KEYS.map((key, i) => {
-    const occluded = [...base];
-    occluded[i] = 0.5;
-    const occInput = tf.tensor2d([occluded]);
-    const occOut = classifierModel!.predict(occInput) as tf.Tensor;
-    const occProbs = Array.from(occOut.dataSync());
-    occInput.dispose();
-    occOut.dispose();
-
-    return { key, contribution: Math.max(0, baseProbs[predictedClass] - occProbs[predictedClass]) };
+  const e = getExpected(t);
+  const healthy = buildFeatureVector({
+    ...t,
+    cht: e.cht,
+    egt: e.egt,
+    oilPressure: e.oilPressure,
+    oilTemperature: e.oilTemperature,
+    vibration: e.vibration,
+    fuelFlow: e.fuelFlow,
+    batteryVoltage: 27.2,
+    alternatorCurrent: Math.max(t.alternatorCurrent, 8 + 10 * t.throttle),
+    residuals: { chtResidual: 0, egtResidual: 0, oilPressureResidual: 0, oilTemperatureResidual: 0, vibrationResidual: 0, fuelFlowResidual: 0 }
   });
 
-  const total = contributions.reduce((s, c) => s + c.contribution, 0) || 1;
+  const rows = [base, ...FEATURE_KEYS.map((_, i) => base.map((v, k) => (k === i ? healthy[i] : v)))];
+  const input = tf.tensor2d(rows);
+  const out = classifierModel.predict(input) as tf.Tensor;
+  const probs = out.arraySync() as number[][];
+  input.dispose();
+  out.dispose();
+
+  const baseProbs = probs[0];
+  const predictedClass = baseProbs.indexOf(Math.max(...baseProbs));
+  const contributions = FEATURE_KEYS.map((key, i) => ({
+    key,
+    contribution: Math.max(0, baseProbs[predictedClass] - probs[i + 1][predictedClass])
+  }));
+
+  const total = contributions.reduce((sum, c) => sum + c.contribution, 0);
+  if (total < 1e-4) return null;
   return contributions
     .map((c) => ({ ...c, contribution: c.contribution / total }))
     .sort((a, b) => b.contribution - a.contribution);
@@ -166,7 +180,10 @@ export function runRulEstimation(t: Telemetry, degradation: DegradationState): R
     return null;
   }
 
-  const mlHours = Math.max(0, normalized * rulMeta.scale);
+  const mlHours =
+    rulMeta.transform === "log1p"
+      ? Math.max(0, Math.expm1(normalized * rulMeta.scale))
+      : Math.max(0, normalized * rulMeta.scale);
   const physicsHours = Math.min(5000, Math.min(...degradation.subsystems.map((s) => s.estimatedHoursRemaining)));
 
   return { mlHours, physicsHours, blendedHours: (mlHours + physicsHours) / 2 };

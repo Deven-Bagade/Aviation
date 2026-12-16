@@ -4,19 +4,17 @@
 // models.ts loads the TF.js anomaly/classifier/rul models. Drop this file
 // into src/ai/, then wire it in per the integration notes.
 
-import * as ort from "onnxruntime-web";
+import { ort, MODEL_BASE } from "./ortRuntime";
 import { buildFeatureVector } from "./features";
 import { RulEstimate } from "./types";
 import { DegradationState, Telemetry } from "../types";
 
-const MODEL_URL = "/models/ai/rul_xgb/model.onnx";
-const META_URL = "/models/ai/rul_xgb/meta.json";
+const MODEL_URL = `${MODEL_BASE}/rul_xgb/model.onnx`;
+const META_URL = `${MODEL_BASE}/rul_xgb/meta.json`;
 
 let session: ort.InferenceSession | null = null;
-let ioNames: { input: string; output: string } | null = null;
+let ioNames: { input: string; output: string; log1p: boolean } | null = null;
 let loadPromise: Promise<boolean> | null = null;
-ort.env.wasm.wasmPaths = "/ort/";
-ort.env.wasm.numThreads = 1;
 export function loadRulXgbModel(): Promise<boolean> {
   if (loadPromise) return loadPromise;
 
@@ -27,7 +25,7 @@ export function loadRulXgbModel(): Promise<boolean> {
         fetch(META_URL, { cache: "no-store" }).then((r) => r.json())
       ]);
       session = sess;
-      ioNames = { input: meta.input_name, output: meta.output_name };
+      ioNames = { input: meta.input_name, output: meta.output_name, log1p: meta.output_transform === "log1p" };
       return true;
     } catch (err) {
       console.warn("RUL XGBoost (ONNX) model failed to load:", err);
@@ -49,14 +47,8 @@ export async function runRulEstimationXgb(
     return null;
   }
 
-  // CAUTION - unverified: the Python training script's exact preprocessing
-  // for "degradation" wasn't included in the uploaded results, so we don't
-  // know for certain whether it was fed in as raw 0-100 or divided by 100
-  // like the existing TF.js model (see src/ai/models.ts runRulEstimation).
-  // This defaults to raw 0-100. Validate against a few known samples
-  // (see integration notes) and flip to `/ 100` if predictions look off by
-  // ~100x or are saturated.
-  const degradationValue = degradation.overallDegradation;
+  // Trained by scripts/train_xgb.py with degradation scaled to 0..1.
+  const degradationValue = degradation.overallDegradation / 100;
 
   const inputData = Float32Array.from([...features, degradationValue]);
   const tensor = new ort.Tensor("float32", inputData, [1, inputData.length]);
@@ -66,7 +58,7 @@ export async function runRulEstimationXgb(
 
   // XGBoost was trained to predict RUL hours directly - no *scale needed
   // (unlike the TF.js model, which outputs a 0-1 value multiplied by 5000).
-  const mlHours = Math.max(0, rawOutput[0]);
+  const mlHours = Math.min(5000, Math.max(0, ioNames.log1p ? Math.expm1(rawOutput[0]) : rawOutput[0]));
 
   const physicsHours = Math.min(
     5000,

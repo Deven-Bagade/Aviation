@@ -80,7 +80,9 @@ async function main() {
   const reconTrain = autoencoder.predict(xTrainAE);
   const errTensor = tf.mean(tf.square(tf.sub(xTrainAE, reconTrain)), 1);
   const errArray = Array.from(await errTensor.data()).sort((a, b) => a - b);
-  const threshold = errArray[Math.floor(errArray.length * 0.95)];
+  // 99.5th percentile of healthy reconstruction error, with a 10 % margin,
+  // keeps false alarms on a healthy engine rare.
+  const threshold = errArray[Math.floor(errArray.length * 0.995)] * 1.1;
   console.log(`Anomaly threshold: ${threshold}`);
 
   await saveModelToDisk(autoencoder, path.join(OUT_DIR, "anomaly"));
@@ -119,11 +121,12 @@ async function main() {
 
   /* ===== RUL REGRESSOR ===== */
 
-  const RUL_SCALE = 5000;
+  // Remaining life spans 0..5000 h, so the target is log(1 + hours) / log(1 + 5000).
+  const RUL_SCALE = Math.log1p(5000);
   const xTrainRul = tf.tensor2d(trainSet.map((s) => [...s.features, s.degradation / 100]));
-  const yTrainRul = tf.tensor2d(trainSet.map((s) => [s.rulHours / RUL_SCALE]));
+  const yTrainRul = tf.tensor2d(trainSet.map((s) => [Math.log1p(s.rulHours) / RUL_SCALE]));
   const xValRul = tf.tensor2d(valSet.map((s) => [...s.features, s.degradation / 100]));
-  const yValRul = tf.tensor2d(valSet.map((s) => [s.rulHours / RUL_SCALE]));
+  const yValRul = tf.tensor2d(valSet.map((s) => [Math.log1p(s.rulHours) / RUL_SCALE]));
 
   const rulModel = tf.sequential({
     layers: [
@@ -143,7 +146,7 @@ async function main() {
   await saveModelToDisk(rulModel, path.join(OUT_DIR, "rul"));
   fs.writeFileSync(
     path.join(OUT_DIR, "rul", "meta.json"),
-    JSON.stringify({ scale: RUL_SCALE, features: [...featureConfig.features.map((f) => f.key), "degradation"] })
+    JSON.stringify({ scale: RUL_SCALE, transform: "log1p", features: [...featureConfig.features.map((f) => f.key), "degradation"] })
   );
 
   console.log("All models trained and saved to", OUT_DIR);

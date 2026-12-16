@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Engine Twin | Evidence review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4ed;color:#16332f;font:16px/1.5 system-ui,sans-serif}header{background:#113731;color:white;padding:16px max(5vw,18px);display:flex;justify-content:space-between;gap:1rem}header span,.eyebrow{font:600 12px/1.5 monospace;letter-spacing:.08em;text-transform:uppercase}.eyebrow{color:#43695c}main{max-width:1150px;margin:auto;padding:35px 22px}h1{font:500 clamp(36px,6vw,62px)/1.05 Georgia,serif;margin:8px 0}h2{font:500 26px/1.2 Georgia,serif;margin:6px 0 12px}p{margin:8px 0 16px}label{display:block;font-weight:600}select,textarea,button{font:inherit;padding:9px 13px;border:1px solid #a7b5a7;border-radius:5px;background:white;color:inherit;max-width:100%}select,textarea{width:100%;margin:5px 0 14px}button{cursor:pointer;background:#155446;color:white}button:focus-visible,a:focus-visible{outline:3px solid #c88917}.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin:18px 0}article{border:1px solid #c8d1c4;background:#fffefa;padding:22px;border-radius:10px}.stats{display:flex;gap:24px;flex-wrap:wrap;margin:16px 0}.stats strong{display:block;font-size:25px}.muted,small{color:#4d655d}svg{width:100%;background:#f4f6ef;border-radius:6px}svg text{font:11px monospace;fill:#476258}textarea{min-height:80px}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#feedback{min-height:1.5em}footer{margin:25px 0}a{color:#165c4b}@media(max-width:700px){.grid{grid-template-columns:1fr}main{padding:20px 14px}article{padding:16px}}@media print{header,button,footer{display:none}.grid{display:block}article{margin-bottom:.5em;break-inside:avoid}textarea{height:auto}}
+</style><header><b>Engine Twin</b><span>Maintenance lab / simulated data</span></header><main>
+<div class="eyebrow">Engineering review</div><h1>Engine evidence review</h1>
+<p>Explore a labelled simulator trace, inspect classifier errors and record a review for your team.</p>
+<div class="grid"><article><h2>Signal trace</h2><label>Simulator condition<select id="condition"></select></label><label>Recorded channel<select id="channel"><option>Cylinder head temperature</option><option>Oil pressure</option><option>Vibration</option><option>Engine speed</option></select></label>
+<svg viewBox="0 0 480 160" role="img" aria-labelledby="chartTitle"><title id="chartTitle">Normalised values across 32 consecutive dataset rows</title><path d="M38 14V132H463 M38 73H463 M38 14H463" fill="none" stroke="#c8d4c6"/><text x="6" y="18">1.0</text><text x="6" y="77">0.5</text><text x="6" y="136">0.0</text><text x="38" y="150">1</text><text x="446" y="150">32</text><polyline id="trace" fill="none" stroke="#137663" stroke-width="3"/></svg>
+<p id="traceInfo" class="muted"></p><small>Values use the archived 0–1 feature scale. The condition is the dataset label. This view replays stored samples.</small></article>
+<article><div class="eyebrow">Archived XGBoost evaluation</div><h2>What the model missed</h2><div class="stats"><div><strong id="recall"></strong>class recall</div><div><strong id="missed"></strong>missed samples</div></div><p id="errors"></p><hr><p id="benchmark"></p><small>Random sample split. Neighbouring readings from one simulation may appear in both sets. Engine-level validation is pending.</small></article></div>
+<article><h2>Reviewer handoff</h2><label>Review status<select id="status"><option>Unreviewed</option><option>Needs investigation</option><option>Reviewed</option></select></label><label>Review note<textarea id="note" maxlength="1600" placeholder="Which signal or classification error deserves a closer look?"></textarea></label><div class="actions"><button id="save">Save review</button><button id="download">Export current review</button></div><div id="feedback" role="status"></div><small>Saved reviews stay in this browser. Export downloads a text copy of the current form and its evidence.</small></article>
+<article style="margin-top:16px"><details><summary><b>Review a test-bench CSV</b></summary><p>Load one measured channel for a local trace review. The first line must be <code>seconds,value</code>, followed by 2–10,000 numeric rows in increasing time order. Use one unit throughout.</p>
+<label>Choose a CSV <input type="file" id="csv" accept=".csv,text/csv"></label><p id="csvStatus" role="status"></p><div id="bench" hidden><svg viewBox="0 0 480 160" role="img" aria-label="Imported readings scaled to their measured range"><path d="M12 10V150H468" stroke="#a7b5a7" fill="none"/><polyline id="benchTrace" stroke="#137663" stroke-width="2" fill="none"/></svg><p id="benchStats"></p><label>Engineering observation<textarea id="benchNote" maxlength="1600"></textarea></label><button id="benchExport">Export bench summary</button></div><small>Imported values stay on this device. The chart displays measurements only. Simulator accuracy figures apply exclusively to the archived benchmark.</small></details></article>
+<footer>Suggested pilot measure · Time how long an engineer takes to explain a flagged trace and hand it to a colleague.</footer></main>
+<script>
+const evidence=/*DATA*/null;
+const el=id=>document.getElementById(id);
+const condition=el('condition'),channel=el('channel'),statusBox=el('status'),note=el('note');
+const readable=s=>s==='NONE'?'Nominal':s.toLowerCase().replaceAll('_',' ');
+const key=()=>'engine-review-v1/'+condition.value;
+for(const label of evidence.labels)condition.add(new Option(readable(label),label));
+condition.value='LOW_OIL';
+function updateTrace(){
+ const item=evidence.cases[condition.value], values=item.signals.map(row=>row[channel.selectedIndex]);
+ el('trace').setAttribute('points',values.map((v,i)=>[38+425*i/(values.length-1),132-v*118].join(',')).join(' '));
+ el('traceInfo').textContent='Dataset rows '+(item.start+1)+'–'+(item.start+values.length)+' · Channel range '+Math.min(...values).toFixed(3)+' to '+Math.max(...values).toFixed(3);
+}
+function showCase(){
+ const i=evidence.labels.indexOf(condition.value),row=evidence.matrix[i],n=row.reduce((a,b)=>a+b,0);
+ el('recall').textContent=(100*row[i]/n).toFixed(1)+'%';
+ el('missed').textContent=n-row[i];
+ const missed=row.map((v,j)=>j!==i&&v?readable(evidence.labels[j])+' ('+v+')':null).filter(Boolean);
+ el('errors').textContent=row[i]+' of '+n+' held-out '+readable(condition.value)+' samples were classified correctly. '+(missed.length?'Other predicted labels included '+missed.join(', ')+'.':'All were classified correctly in this split.');
+ el('feedback').textContent=''; note.value='';statusBox.selectedIndex=0;
+ try{const saved=JSON.parse(localStorage.getItem(key()));if(saved){statusBox.value=saved.status;note.value=saved.note;channel.selectedIndex=saved.channel??0;el('feedback').textContent='Loaded saved review.'}}
+ catch{el('feedback').textContent='Local storage unavailable. Export to keep your review.'}
+ updateTrace();
+}
+el('benchmark').textContent='Overall accuracy '+(100*evidence.accuracy).toFixed(2)+'% across '+evidence.count.toLocaleString('en-US')+' simulator samples. Remaining-life error averaged '+evidence.mae.toFixed(2)+' hours in absolute terms, with RMSE of '+evidence.rmse.toFixed(2)+' hours.';
+condition.onchange=showCase;channel.onchange=updateTrace;
+el('save').onclick=()=>{try{localStorage.setItem(key(),JSON.stringify({status:statusBox.value,note:note.value,channel:channel.selectedIndex}));el('feedback').textContent='Review saved for '+readable(condition.value)+'.'}catch{el('feedback').textContent='Save unavailable. Export to keep your review.'}};
+el('download').onclick=()=>{const report=['Engine Twin | Simulator evidence review',new Date().toISOString(),readable(condition.value)+' | '+channel.value,el('traceInfo').textContent,el('errors').textContent,el('benchmark').textContent,'Source: archived simulator traces and random-split evaluation. Field validation pending.',statusBox.value,note.value].join('\n\n');downloadText('engine-review-'+condition.value.toLowerCase()+'.txt',report)};
+function downloadText(filename,report){
+ const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+let importVersion=0;
+function readBench(text){
+ const lines=text.trim().split(/\r?\n/);
+ if(lines.shift()?.trim()!=='seconds,value')throw Error('Use the header seconds,value.');
+ if(lines.length<2||lines.length>10000)throw Error('Provide between 2 and 10,000 readings.');
+ let previous=-Infinity;
+ return lines.map((line,i)=>{
+   const fields=line.split(',').map(x=>x.trim());
+   if(fields.length!==2||fields.some(x=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(x)))throw Error('Invalid numeric reading on line '+(i+2)+'.');
+   const [time,value]=fields.map(Number);
+   if(!Number.isFinite(time)||!Number.isFinite(value)||time<=previous)throw Error('Check time order and finite values on line '+(i+2)+'.');
+   previous=time;return [time,value];
+ });
+}
+el('csv').onchange=async()=>{
+ const version=++importVersion,file=el('csv').files[0];
+ el('bench').hidden=true;el('benchNote').value='';el('csvStatus').textContent='';
+ if(!file)return;
+ try{
+   if(file.size>1024*1024)throw Error('The CSV must be at most 1 MiB.');
+   const rows=readBench(await file.text());if(version!==importVersion)return;
+   const values=rows.map(r=>r[1]),low=Math.min(...values),high=Math.max(...values);
+   const first=rows[0][0],last=rows[rows.length-1][0];
+   if(!Number.isFinite(last-first)||!Number.isFinite(high-low))throw Error('The numeric range is too large to display.');
+   const points=rows.map(([t,v])=>[12+456*((t-first)/(last-first)),high===low?80:150-140*((v-low)/(high-low))].join(','));
+   el('benchTrace').setAttribute('points',points.join(' '));
+   el('benchStats').textContent=rows.length+' readings · '+first+' to '+last+' s · minimum '+low+' · maximum '+high;
+   el('csvStatus').textContent=file.name;el('bench').hidden=false;
+ }catch(error){if(version===importVersion)el('csvStatus').textContent=error.message}
+};
+el('benchExport').onclick=()=>downloadText('bench-review.txt',['Test-bench review',new Date().toISOString(),el('csvStatus').textContent,el('benchStats').textContent,el('benchNote').value,'Descriptive review of user-supplied data.'].join('\n\n'));
+showCase();
+</script></html>

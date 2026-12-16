@@ -1,351 +1,219 @@
+import { Health, HealthSubsystem, Telemetry } from "./types";
 import {
-  Health,
-  Telemetry
-} from "./types";
+  computePhysicsResiduals,
+  getExpected
+} from "./ai/physicsResidual";
 
-function scoreRange(
-  value: number,
-  normalMin: number,
-  normalMax: number,
-  hardMin: number,
-  hardMax: number
-) {
+/**
+ * RULE-BASED, PHYSICS-INFORMED ENGINE HEALTH INDEX (EHI)
+ * ============================================================
+ * Each subsystem gets a 0–100 score from two checks:
+ *   1. Residual check  — how far each sensor is from what a healthy
+ *      engine would read at this throttle/altitude (physics twin).
+ *   2. Limit check     — hard operating limits of the engine.
+ * The EHI is a weighted mix of the subsystem scores. This is the
+ * deterministic safety layer that runs next to the AI models; it
+ * never looks at the simulator's "injected fault" ground truth.
+ * ============================================================
+ */
 
-  if (
-    value >= normalMin &&
-    value <= normalMax
-  ) {
-    return 100;
-  }
+/** Allowed deviation from the physics model before the score drops. */
+export const RESIDUAL_TOLERANCE = {
+  cht: 8,
+  egt: 22,
+  oilPressure: 0.4,
+  oilTemperature: 6,
+  vibration: 0.4,
+  fuelFlow: 2
+};
 
-  if (
-    value <= hardMin ||
-    value >= hardMax
-  ) {
-    return 0;
-  }
+/** Hard operating limits (prototype values for a ~100 hp aero piston engine). */
+export const ENGINE_LIMITS = {
+  chtMax: 135,
+  egtMax: 650,
+  oilPressureMin: 1.2,
+  oilTemperatureMax: 120,
+  vibrationMax: 3.0,
+  batteryMin: 23,
+  batteryMax: 30,
+  alternatorMin: 0.5
+};
 
-  if (value < normalMin) {
-
-    return (
-      100 *
-      (value - hardMin) /
-      (normalMin - hardMin)
-    );
-
-  }
-
-  return (
-    100 *
-    (hardMax - value) /
-    (hardMax - normalMax)
-  );
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
-export function calculateHealth(
-  x: Telemetry
-): Health {
+/** 100 inside tolerance, falling linearly to 0 at 3x tolerance. */
+function residualScore(deviation: number, tolerance: number): number {
+  const excess = Math.max(0, deviation - tolerance);
+  return clamp(100 * (1 - excess / (2 * tolerance)), 0, 100);
+}
 
-  /*
-   * ENGINE OFF
-   */
+function scoreRange(value: number, normalMin: number, normalMax: number, hardMin: number, hardMax: number) {
+  if (value >= normalMin && value <= normalMax) return 100;
+  if (value <= hardMin || value >= hardMax) return 0;
+  if (value < normalMin) return (100 * (value - hardMin)) / (normalMin - hardMin);
+  return (100 * (hardMax - value)) / (hardMax - normalMax);
+}
 
-  if (x.engineState === "OFF") {
+function limitCap(value: number, limit: number, above: boolean): number {
+  const over = above ? value - limit : limit - value;
+  if (over <= 0) return 100;
+  return clamp(30 - over * 10, 0, 30);
+}
 
+const WEIGHTS: Record<HealthSubsystem["key"], number> = {
+  THERMAL: 0.26,
+  LUBRICATION: 0.24,
+  MECHANICAL: 0.18,
+  FUEL: 0.16,
+  ELECTRICAL: 0.16
+};
+
+export function subsystemScores(x: Telemetry): HealthSubsystem[] {
+  const r = computePhysicsResiduals(x);
+  const tol = RESIDUAL_TOLERANCE;
+
+  const chtScore = Math.min(
+    residualScore(Math.max(0, r.chtResidual), tol.cht) * 0.85 + residualScore(Math.abs(r.chtResidual), tol.cht) * 0.15,
+    limitCap(x.cht, ENGINE_LIMITS.chtMax, true)
+  );
+  const egtScore = Math.min(
+    residualScore(Math.max(0, r.egtResidual), tol.egt),
+    limitCap(x.egt, ENGINE_LIMITS.egtMax, true)
+  );
+  const oilPScore = Math.min(
+    residualScore(Math.max(0, -r.oilPressureResidual), tol.oilPressure),
+    x.oilPressure < ENGINE_LIMITS.oilPressureMin ? 0 : 100
+  );
+  const oilTScore = Math.min(
+    residualScore(Math.max(0, r.oilTemperatureResidual), tol.oilTemperature),
+    limitCap(x.oilTemperature, ENGINE_LIMITS.oilTemperatureMax, true)
+  );
+  const vibScore = Math.min(
+    residualScore(Math.max(0, r.vibrationResidual), tol.vibration),
+    limitCap(x.vibration, ENGINE_LIMITS.vibrationMax, true)
+  );
+  const fuelScore = residualScore(Math.abs(r.fuelFlowResidual), tol.fuelFlow);
+  const battScore = scoreRange(x.batteryVoltage, 25.8, 28.8, ENGINE_LIMITS.batteryMin, ENGINE_LIMITS.batteryMax);
+  const altScore = scoreRange(x.alternatorCurrent, 4, 45, ENGINE_LIMITS.alternatorMin, 60);
+
+  return [
+    {
+      key: "THERMAL",
+      label: "Thermal / Cooling",
+      score: Math.min(chtScore, egtScore),
+      detail: `CHT ${x.cht.toFixed(0)} °C (expected ${(x.cht - r.chtResidual).toFixed(0)}), EGT ${x.egt.toFixed(0)} °C (expected ${(x.egt - r.egtResidual).toFixed(0)})`
+    },
+    {
+      key: "LUBRICATION",
+      label: "Lubrication",
+      score: Math.min(oilPScore, oilTScore),
+      detail: `Oil ${x.oilPressure.toFixed(2)} bar (expected ${(x.oilPressure - r.oilPressureResidual).toFixed(2)}), ${x.oilTemperature.toFixed(0)} °C`
+    },
+    {
+      key: "MECHANICAL",
+      label: "Mechanical / Vibration",
+      score: vibScore,
+      detail: `Vibration ${x.vibration.toFixed(2)} g (expected ${(x.vibration - r.vibrationResidual).toFixed(2)})`
+    },
+    {
+      key: "FUEL",
+      label: "Fuel / Injection",
+      score: Math.min(fuelScore, egtScore * 0.5 + 50),
+      detail: `Fuel flow ${x.fuelFlow.toFixed(1)} L/h (expected ${(x.fuelFlow - r.fuelFlowResidual).toFixed(1)})`
+    },
+    {
+      key: "ELECTRICAL",
+      label: "Electrical / Ignition",
+      score: Math.min(battScore, altScore),
+      detail: `Battery ${x.batteryVoltage.toFixed(1)} V, alternator ${x.alternatorCurrent.toFixed(1)} A`
+    }
+  ];
+}
+
+export function calculateHealth(x: Telemetry): Health {
+  if (x.engineState !== "RUNNING") {
     return {
-
       ehi: 100,
-
-      state: "NORMAL",
-
+      state: "STANDBY",
       faults: [],
-
-      explanations: [],
-
-      rulHours: 1200,
-
-      degradation: 0
-
+      explanations:
+        x.engineState === "OFF"
+          ? ["Engine is off. Health is assessed while the engine is running."]
+          : ["Engine is changing state; health assessment resumes once it is running steadily."],
+      rulHours: 0,
+      degradation: 0,
+      subsystems: []
     };
-
   }
 
-  /*
-   * SUBSYSTEM SCORES
-   */
+  const subsystems = subsystemScores(x);
+  const r = computePhysicsResiduals(x);
+  const e = getExpected(x);
 
-  const thermal = Math.min(
-
-    scoreRange(
-      x.cht,
-      90,
-      190,
-      60,
-      230
-    ),
-
-    scoreRange(
-      x.egt,
-      450,
-      790,
-      350,
-      900
-    )
-
-  );
-
-  const lubrication = Math.min(
-
-    scoreRange(
-      x.oilPressure,
-      2.5,
-      5.5,
-      1.2,
-      6.5
-    ),
-
-    scoreRange(
-      x.oilTemperature,
-      60,
-      115,
-      40,
-      135
-    )
-
-  );
-
-  const vibration =
-    scoreRange(
-      x.vibration,
-      0.5,
-      3.0,
-      0,
-      6
-    );
-
-  const fuel =
-    scoreRange(
-      x.fuelFlow,
-      7,
-      28,
-      3,
-      38
-    );
-
-  const electrical = Math.min(
-
-    scoreRange(
-      x.batteryVoltage,
-      25,
-      29,
-      22,
-      31
-    ),
-
-    scoreRange(
-      x.alternatorCurrent,
-      10,
-      50,
-      0,
-      65
-    )
-
-  );
-
-  /*
-   * EHI
-   */
-
-  let ehi =
-
-    thermal * 0.28 +
-
-    lubrication * 0.24 +
-
-    vibration * 0.18 +
-
-    fuel * 0.14 +
-
-    electrical * 0.16;
-
-  /*
-   * FAULTS
-   */
+  let ehi = subsystems.reduce((s, sub) => s + sub.score * WEIGHTS[sub.key], 0);
+  const worst = Math.min(...subsystems.map((s) => s.score));
+  // A single failing subsystem must pull the index down even if others are fine.
+  ehi = Math.min(ehi, worst + 45);
+  ehi = clamp(ehi, 0, 100);
 
   const faults: string[] = [];
-
   const explanations: string[] = [];
 
-  if (
-    x.egt > 800 ||
-    x.cht > 205
-  ) {
-
-    faults.push(
-      "Thermal stress"
-    );
-
+  if (r.chtResidual > RESIDUAL_TOLERANCE.cht || x.cht > ENGINE_LIMITS.chtMax) {
+    faults.push("Cylinder head running hot");
     explanations.push(
-      "High EGT/CHT indicates possible overheating or combustion abnormality."
+      `CHT is ${x.cht.toFixed(0)} °C, ${r.chtResidual.toFixed(0)} °C above what a healthy engine shows at this throttle (${e.cht.toFixed(0)} °C).`
     );
-
   }
-
-  if (
-    x.oilPressure < 2.2
-  ) {
-
-    faults.push(
-      "Low oil pressure"
-    );
-
+  if (r.egtResidual > RESIDUAL_TOLERANCE.egt || x.egt > ENGINE_LIMITS.egtMax) {
+    faults.push("Exhaust gas temperature high");
     explanations.push(
-      "Low oil pressure may indicate lubrication-system degradation."
+      `EGT is ${x.egt.toFixed(0)} °C against an expected ${e.egt.toFixed(0)} °C — combustion is running hot (lean mixture, timing or cooling).`
     );
-
   }
-
-  if (
-    x.oilTemperature > 120
-  ) {
-
-    faults.push(
-      "High oil temperature"
-    );
-
+  if (-r.oilPressureResidual > RESIDUAL_TOLERANCE.oilPressure || x.oilPressure < ENGINE_LIMITS.oilPressureMin) {
+    faults.push("Low oil pressure");
     explanations.push(
-      "Increasing oil temperature may indicate excessive thermal load or cooling degradation."
+      `Oil pressure is ${x.oilPressure.toFixed(2)} bar; a healthy engine would hold about ${e.oilPressure.toFixed(2)} bar here.`
     );
-
   }
-
-  if (
-    x.vibration > 3.5
-  ) {
-
-    faults.push(
-      "Abnormal vibration"
-    );
-
+  if (r.oilTemperatureResidual > RESIDUAL_TOLERANCE.oilTemperature || x.oilTemperature > ENGINE_LIMITS.oilTemperatureMax) {
+    faults.push("Oil temperature high");
+    explanations.push(`Oil temperature is ${x.oilTemperature.toFixed(0)} °C (expected ${e.oilTemperature.toFixed(0)} °C).`);
+  }
+  if (r.vibrationResidual > RESIDUAL_TOLERANCE.vibration || x.vibration > ENGINE_LIMITS.vibrationMax) {
+    faults.push("Abnormal vibration");
     explanations.push(
-      "Elevated vibration may indicate mechanical imbalance, bearing issues, or combustion irregularity."
+      `Vibration is ${x.vibration.toFixed(2)} g against an expected ${e.vibration.toFixed(2)} g — check propeller balance, mounts and bearings.`
     );
-
   }
-
-  if (
-    x.fuelFlow > 30 &&
-    x.rpm < 2500
-  ) {
-
-    faults.push(
-      "Fuel-flow abnormality"
-    );
-
+  if (Math.abs(r.fuelFlowResidual) > RESIDUAL_TOLERANCE.fuelFlow) {
+    faults.push("Fuel flow off-nominal");
+    explanations.push(`Fuel flow is ${x.fuelFlow.toFixed(1)} L/h, expected ${e.fuelFlow.toFixed(1)} L/h for this power setting.`);
+  }
+  if (x.batteryVoltage < 25.8 || x.alternatorCurrent < 4) {
+    faults.push("Charging system abnormal");
     explanations.push(
-      "High fuel flow relative to RPM may indicate inefficient combustion or injector/fuel-system abnormality."
+      `Battery ${x.batteryVoltage.toFixed(1)} V with alternator output ${x.alternatorCurrent.toFixed(1)} A — the alternator may not be charging.`
     );
-
   }
 
-  if (
-    Math.abs(
-      x.batteryVoltage - 27.5
-    ) > 2.2
-  ) {
+  let state: Health["state"] = "NORMAL";
+  if (ehi < 55 || worst < 25) state = "CRITICAL";
+  else if (ehi < 70 || worst < 50) state = "DEGRADED";
+  else if (ehi < 88 || faults.length > 0) state = "WARNING";
 
-    faults.push(
-      "Electrical anomaly"
-    );
-
-    explanations.push(
-      "Battery voltage is outside the prototype operating envelope."
-    );
-
-  }
-
-  /*
-   * Explicit simulator fault
-   */
-
-  if (x.fault) {
-
-    ehi -= 10;
-
-  }
-
-  ehi = Math.max(
-    0,
-    Math.min(
-      100,
-      ehi
-    )
-  );
-
-  /*
-   * ENGINE STATE
-   */
-
-  let state:
-    Health["state"] =
-      "NORMAL";
-
-  if (
-    ehi < 55 ||
-    x.fault === "HIGH_TEMP"
-  ) {
-
-    state = "CRITICAL";
-
-  } else if (
-    ehi < 70
-  ) {
-
-    state = "DEGRADED";
-
-  } else if (
-    ehi < 85 ||
-    faults.length > 0
-  ) {
-
-    state = "WARNING";
-
-  }
-
-  /*
-   * DEMONSTRATION RUL
-   *
-   * This is still a prototype
-   * heuristic, not a predictive
-   * maintenance model.
-   */
-
-  const degradation =
-    Math.max(
-      0,
-      100 - ehi
-    );
-
-  const rulHours =
-    Math.max(
-      2,
-      1200 -
-        degradation * 9
-    );
+  const degradation = Math.max(0, 100 - ehi);
 
   return {
-
     ehi,
-
     state,
-
     faults,
-
     explanations,
-
-    rulHours,
-
-    degradation
-
+    rulHours: 0,
+    degradation,
+    subsystems
   };
 }

@@ -32,5 +32,5 @@
   "input_name": "input",
   "label_output_name": "label",
   "probability_output_name": "probabilities",
-  "note": "Converted from xgboost_results/model.pkl (XGBClassifier, multi:softprob, num_class=10). Verified against model.predict_proba() before writing (see script output above)."
+  "note": "Trained by scripts/train_xgb.py on data from src/simulation/telemetryEngine.ts."
 }

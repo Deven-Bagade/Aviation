@@ -4,6 +4,7 @@ import App from "./App";
 import { AuthProvider } from "./auth/AuthContext";
 import AuthGate from "./components/AuthGate";
 import "./styles.css";
+import "./theme.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

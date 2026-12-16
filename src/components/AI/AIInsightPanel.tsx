@@ -1,104 +1,126 @@
 import { AIInsight } from "../../ai/types";
+import { Telemetry } from "../../types";
+import { PART_LABELS } from "../../ai/diagnosis";
+import {
+  STATUS_TEXT,
+  faultTitle,
+  verdictHeadline,
+  residualRows,
+  residualState,
+  ResidualBar,
+  PercentBar,
+  fmtHours
+} from "./aiShared";
 
-type Props = { insight: AIInsight };
+type Props = {
+  insight: AIInsight;
+  telemetry: Telemetry;
+  onOpenDetails?: () => void;
+};
 
-export default function AIInsightPanel({ insight }: Props) {
-  if (!insight.modelsLoaded) {
-    return (
-      <div className="panel ai-panel">
-        <div className="panel-title">
-          <span>AI / ML ANALYTICS</span>
-          <span>MODELS NOT LOADED</span>
-        </div>
-        <div className="all-good">
-          Trained models not found under <code>public/models/ai</code>. Run{" "}
-          <code>npm run ai:dataset && npm run ai:train</code>, then reload.
-        </div>
-      </div>
-    );
-  }
-
-  const hasFault = insight.faultPrediction && insight.faultPrediction.label !== "NONE";
-
-  const statusLabel = insight.aiDegraded
-    ? "AI DEGRADED"
-    : insight.anomaly?.isAnomalous || hasFault
-      ? "ANOMALY"
-      : "NOMINAL";
-
-  const statusClass = insight.aiDegraded
-    ? "health-pill warning"
-    : statusLabel === "ANOMALY"
-      ? "health-pill critical"
-      : "health-pill normal";
+/** Dashboard-size AI analysis: verdict, model outputs, residuals, issues. */
+export default function AIInsightPanel({ insight, telemetry, onOpenDetails }: Props) {
+  const { headline, sentence } = verdictHeadline(insight);
+  const fault = insight.faultPrediction;
+  const rows = residualRows(telemetry, insight);
 
   return (
-    <div className="panel ai-panel">
-      <div className="panel-title">
-        <span>AI / ML ANALYTICS</span>
-        <span className={statusClass}>{statusLabel}</span>
+    <section className={`panel ai-summary status-${insight.status.toLowerCase()}`}>
+      <div className="panel-heading">
+        <div>
+          <span className="panel-kicker">AI / ML engine analysis</span>
+          <h2>{headline}</h2>
+        </div>
+        <div className="ai-summary__head-right">
+          <span className={`status-chip ${insight.status.toLowerCase()}`}>{STATUS_TEXT[insight.status]}</span>
+          {onOpenDetails && (
+            <button className="primary-button small" onClick={onOpenDetails}>
+              Full AI analysis →
+            </button>
+          )}
+        </div>
       </div>
+
+      <p className="ai-summary__sentence">{sentence}</p>
 
       {insight.aiDegraded && (
         <div className="ai-degraded-warning">
-          AI model output was invalid for this reading — this is NOT a confirmation of
-          nominal operation. Trust the rule-based Engine Health panel until this clears;
-          check the browser console for details, the model likely needs retraining.
+          AI model output was invalid for this reading. This is not a confirmation of healthy operation — rely on the physics checks until it clears.
         </div>
       )}
 
-      <div className="ai-grid">
-        <div className="ai-card">
-          <div className="ai-card-title">Anomaly Detection</div>
-          <div className="ai-metric">
-            {insight.anomaly ? insight.anomaly.normalizedScore.toFixed(2) : "--"}
-            <small> x threshold</small>
+      <div className="ai-summary__kpis">
+        <div className="kpi">
+          <span>Health index</span>
+          <strong>{insight.active ? insight.health.ehi.toFixed(0) : "—"}<em>/100</em></strong>
+          <PercentBar value={insight.active ? insight.health.ehi : 0} max={100} tone={insight.health.ehi >= 85 ? "ok" : insight.health.ehi >= 60 ? "warn" : "crit"} />
+        </div>
+        <div className="kpi">
+          <span>Anomaly score</span>
+          <strong>{insight.smoothedAnomaly !== null ? insight.smoothedAnomaly.toFixed(2) : "—"}<em>× limit</em></strong>
+          <PercentBar value={Math.min(2, insight.smoothedAnomaly ?? 0)} max={2} tone={insight.anomalyAlert ? "crit" : "ok"} />
+        </div>
+        <div className="kpi">
+          <span>Fault classifier</span>
+          <strong className="kpi-text">{fault ? (fault.label === "NONE" ? "No fault" : faultTitle(fault.label)) : "—"}</strong>
+          <PercentBar value={fault?.confidence ?? 0} tone={fault && fault.label !== "NONE" ? "crit" : "ok"} />
+        </div>
+        <div className="kpi">
+          <span>Remaining life</span>
+          <strong>{fmtHours(insight.rul?.blendedHours)}<em> h</em></strong>
+          <PercentBar value={Math.log1p(insight.rul?.blendedHours ?? 0)} max={Math.log1p(5000)} tone="ok" />
+        </div>
+      </div>
+
+      <div className="ai-summary__grid">
+        <div>
+          <h3 className="ai-sub">Fault probabilities</h3>
+          <div className="ai-bars">
+            {(fault?.distribution ?? []).slice(0, 5).map((d) => (
+              <div className={`ai-bars__row ${d.label === fault?.label ? "top" : ""}`} key={d.label}>
+                <span>{d.label === "NONE" ? "Healthy" : faultTitle(d.label)}</span>
+                <PercentBar value={d.probability} tone={d.label === "NONE" ? "ok" : d.probability > 0.55 ? "crit" : "warn"} />
+                <b>{(d.probability * 100).toFixed(0)}%</b>
+              </div>
+            ))}
+            {!fault && <p className="ai-help">{insight.active ? "Loading models…" : "Start the engine to run the models."}</p>}
           </div>
         </div>
-
-        <div className="ai-card">
-          <div className="ai-card-title">Fault Classification</div>
-          <div className="ai-metric">
-            {insight.faultPrediction ? insight.faultPrediction.label : "--"}
-            <small>{insight.faultPrediction ? ` ${(insight.faultPrediction.confidence * 100).toFixed(0)}%` : ""}</small>
-          </div>
-        </div>
-
-        <div className="ai-card">
-          <div className="ai-card-title">RUL Estimate (ML)</div>
-          <div className="ai-metric">
-            {insight.rul ? insight.rul.blendedHours.toFixed(0) : "--"}
-            <small> h</small>
+        <div>
+          <h3 className="ai-sub">Physics twin residuals</h3>
+          <div className="ai-bars">
+            {rows.map((r) => (
+              <div className={`ai-bars__row residual ${insight.active ? residualState(r) : ""}`} key={r.key}>
+                <span>{r.label}</span>
+                <ResidualBar row={r} />
+                <b>{insight.active ? `${r.residual >= 0 ? "+" : ""}${r.residual.toFixed(r.digits)}` : "—"}</b>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="ai-trends">
-        {insight.trends.filter((t) => t.direction !== "STABLE").slice(0, 4).map((t) => (
-          <div className="ai-trend-row" key={t.key}>
-            <span>{t.label}</span>
-            <span className={`trend-arrow ${t.direction.toLowerCase()}`}>
-              {t.direction === "RISING" ? "↑" : "↓"} {Math.abs(t.slopePerMinute).toFixed(1)}/min
-            </span>
-          </div>
-        ))}
-        {insight.trends.every((t) => t.direction === "STABLE") && !insight.aiDegraded && (
-          <div className="all-good">All monitored parameters stable.</div>
-        )}
-      </div>
-
-      {insight.explanation && (
-        <div className="ai-explanation">
-          <b>Why:</b> {insight.explanation.summary}
-        </div>
+      {insight.issues.length > 0 && (
+        <ul className="issue-list compact">
+          {insight.issues.slice(0, 3).map((i) => (
+            <li key={i.id} className={i.severity}>
+              <div>
+                <b>{i.title}</b>
+                <span className="issue-source">{i.source}</span>
+              </div>
+              <span>{i.reading}</span>
+              <span className="issue-parts">{i.parts.map((p) => PART_LABELS[p]).join(" · ")}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {insight.recommendation && (
         <div className="recommendation">
-          <b>AI maintenance recommendation</b>
+          <b>Recommendation</b>
           <p>{insight.recommendation}</p>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -60,6 +60,8 @@ const UPDATE_INTERVAL_MS = 100;
 
 const DEFAULT_ALTITUDE_M = 2500;
 
+const IDLE_THROTTLE = 0.03;
+
 const DEFAULT_AMBIENT_TEMPERATURE_C = 30;
 
 const START_RPM = 850;
@@ -558,15 +560,29 @@ export class TelemetryEngine {
 
     const now = Date.now();
 
-    const dtSeconds =
+    let elapsed =
       clamp(
         (now - this.lastUpdateTime) /
           1000,
         0.01,
-        0.5
+        5
       );
 
     this.lastUpdateTime = now;
+
+    /*
+     * If the browser was busy and the timer fired late, catch up
+     * with sub-steps so simulated time keeps pace with real time.
+     */
+    while (elapsed > 0.25) {
+      this.step(0.2, false);
+      elapsed -= 0.2;
+    }
+
+    this.step(elapsed, true);
+  }
+
+  private step(dtSeconds: number, emit: boolean): void {
 
     this.simulationTime +=
       dtSeconds;
@@ -588,6 +604,10 @@ export class TelemetryEngine {
 
     this.latestTelemetry =
       telemetry;
+
+    if (!emit) {
+      return;
+    }
 
     for (
       const listener of this.listeners
@@ -835,10 +855,16 @@ export class TelemetryEngine {
      * Engine is not producing combustion power
      * while completely OFF.
      */
+    /*
+     * A running engine at "zero" throttle still breathes through the
+     * idle circuit, so the physics never sees less than idle opening.
+     * (Without this, 0 % throttle produced 0 bar oil pressure and zero
+     * fuel flow while the engine was reported as running.)
+     */
     const effectiveThrottle =
       this.engineState === "OFF"
         ? 0
-        : this.throttle;
+        : Math.max(this.throttle, IDLE_THROTTLE);
 
     /*
      * Degradation is initially represented by

@@ -1,161 +1,116 @@
 {
   "algorithm": "xgboost",
-  "data_source": "uploaded:telemetry_train.json",
-  "n_train": 159967,
-  "n_val": 34279,
-  "n_test": 34279,
-  "hyperparameters": {
-    "objective": "multi:softprob",
-    "base_score": "None",
-    "booster": "None",
-    "callbacks": "None",
-    "colsample_bylevel": "None",
-    "colsample_bynode": "None",
-    "colsample_bytree": "None",
-    "device": "None",
-    "early_stopping_rounds": "None",
-    "enable_categorical": "True",
-    "eval_metric": "mlogloss",
-    "feature_types": "None",
-    "feature_weights": "None",
-    "gamma": "None",
-    "grow_policy": "None",
-    "importance_type": "None",
-    "interaction_constraints": "None",
-    "learning_rate": "0.1",
-    "max_bin": "None",
-    "max_cat_threshold": "None",
-    "max_cat_to_onehot": "None",
-    "max_delta_step": "None",
-    "max_depth": "6",
-    "max_leaves": "None",
-    "min_child_weight": "None",
-    "missing": "nan",
-    "monotone_constraints": "None",
-    "multi_strategy": "None",
-    "n_estimators": "300",
-    "n_jobs": "-1",
-    "num_parallel_tree": "None",
-    "random_state": "42",
-    "reg_alpha": "None",
-    "reg_lambda": "None",
-    "sampling_method": "None",
-    "scale_pos_weight": "None",
-    "subsample": "None",
-    "tree_method": "None",
-    "validate_parameters": "None",
-    "verbosity": "None",
-    "num_class": "10"
-  },
+  "task": "fault_classifier",
+  "n_train": 128318,
+  "n_test": 32080,
   "metrics": {
-    "accuracy": 0.9836926398086292,
-    "macro_f1": 0.9833899702148209,
-    "weighted_f1": 0.9835113919328767,
-    "macro_roc_auc": 0.9992203834374367,
-    "per_class_auc": {
-      "NONE": 0.9980600243088861,
-      "HIGH_TEMP": 1.0,
-      "LOW_OIL": 1.0,
-      "HIGH_VIBRATION": 1.0,
-      "ELECTRICAL": 1.0,
-      "FUEL_SYSTEM": 1.0,
-      "ABNORMAL_RPM": 0.9967668713793871,
-      "COOLING_FAULT": 1.0,
-      "INJECTOR_FAULT": 1.0,
-      "SENSOR_FAULT": 0.997376938686094
-    },
+    "accuracy": 0.9974438902743142,
+    "macro_f1": 0.9968229705963892,
+    "weighted_f1": 0.9974364364781215,
     "per_class_report": {
       "NONE": {
-        "precision": 0.9625659202904815,
-        "recall": 0.9893371245779279,
-        "f1-score": 0.975767933044126,
-        "support": 11254.0
+        "precision": 0.9965308929959926,
+        "recall": 0.99969998799952,
+        "f1-score": 0.9981129249663022,
+        "support": 16666.0
       },
       "HIGH_TEMP": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 2618.0
+        "precision": 0.9989258861439313,
+        "recall": 0.9946524064171123,
+        "f1-score": 0.9967845659163987,
+        "support": 1870.0
       },
       "LOW_OIL": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 1981.0
+        "precision": 0.999288256227758,
+        "recall": 0.9964513839602555,
+        "f1-score": 0.997867803837953,
+        "support": 1409.0
       },
       "HIGH_VIBRATION": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 2425.0
+        "support": 1516.0
       },
       "ELECTRICAL": {
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 2879.0
+        "support": 1608.0
       },
       "FUEL_SYSTEM": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 2468.0
+        "precision": 0.9994079336885732,
+        "recall": 0.9982259018332348,
+        "f1-score": 0.9988165680473373,
+        "support": 1691.0
       },
       "ABNORMAL_RPM": {
-        "precision": 0.929326287978864,
-        "recall": 0.8574040219378428,
-        "f1-score": 0.8919175911251981,
-        "support": 1641.0
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 1688.0
       },
       "COOLING_FAULT": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 2464.0
+        "precision": 0.9949776785714286,
+        "recall": 0.9916573971078977,
+        "f1-score": 0.9933147632311977,
+        "support": 1798.0
       },
       "INJECTOR_FAULT": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 3141.0
+        "precision": 0.9973474801061007,
+        "recall": 0.9982300884955753,
+        "f1-score": 0.9977885891198585,
+        "support": 2260.0
       },
       "SENSOR_FAULT": {
-        "precision": 0.9941030415890751,
-        "recall": 0.9398474178403756,
-        "f1-score": 0.9662141779788839,
-        "support": 3408.0
+        "precision": 0.9967511371020142,
+        "recall": 0.974587039390089,
+        "f1-score": 0.9855444908448442,
+        "support": 1574.0
       },
-      "accuracy": 0.9836926398086292,
+      "accuracy": 0.9974438902743142,
       "macro avg": {
-        "precision": 0.9885995249858419,
-        "recall": 0.9786588564356148,
-        "f1-score": 0.9833899702148209,
-        "support": 34279.0
+        "precision": 0.9983229264835799,
+        "recall": 0.9953504205203684,
+        "f1-score": 0.9968229705963892,
+        "support": 32080.0
       },
       "weighted avg": {
-        "precision": 0.983740612948393,
-        "recall": 0.9836926398086292,
-        "f1-score": 0.9835113919328767,
-        "support": 34279.0
+        "precision": 0.9974449095873579,
+        "recall": 0.9974438902743142,
+        "f1-score": 0.9974364364781215,
+        "support": 32080.0
       }
     },
     "confusion_matrix": [
       [
-        11134,
+        16661,
         0,
         0,
         0,
         0,
         0,
-        101,
         0,
         0,
-        19
+        0,
+        5
       ],
       [
+        3,
+        1860,
         0,
-        2618,
         0,
+        0,
+        0,
+        0,
+        7,
+        0,
+        0
+      ],
+      [
+        4,
+        1,
+        1404,
         0,
         0,
         0,
@@ -167,20 +122,8 @@
       [
         0,
         0,
-        1981,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ],
-      [
-        0,
-        0,
-        0,
-        2425,
+        1516,
         0,
         0,
         0,
@@ -193,7 +136,7 @@
         0,
         0,
         0,
-        2879,
+        1608,
         0,
         0,
         0,
@@ -201,27 +144,15 @@
         0
       ],
       [
+        1,
         0,
         0,
         0,
         0,
-        0,
-        2468,
-        0,
+        1688,
         0,
         0,
-        0
-      ],
-      [
-        234,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1407,
-        0,
-        0,
+        2,
         0
       ],
       [
@@ -231,41 +162,67 @@
         0,
         0,
         0,
+        1688,
         0,
-        2464,
         0,
         0
       ],
       [
+        11,
+        0,
+        1,
         0,
         0,
         0,
         0,
-        0,
-        0,
-        0,
-        0,
-        3141,
+        1783,
+        3,
         0
       ],
       [
-        199,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2,
+        2256,
+        0
+      ],
+      [
+        38,
+        1,
         0,
         0,
         0,
         0,
         0,
-        6,
         0,
-        0,
-        3203
+        1,
+        1534
       ]
     ],
-    "cv_f1_mean": 0.9811222296373835,
-    "cv_f1_std": 0.00011662165536702745,
-    "train_time_sec": 43.066343545913696,
-    "inference_latency_ms": 0.9856116771697998,
-    "model_size_kb": 4205.029296875,
-    "validation_accuracy": 0.982029814171942
+    "train_time_sec": 36.2834951877594,
+    "inference_latency_ms": 0.1536238193511963
+  },
+  "feature_importance": {
+    "rpm": 0.005285484250634909,
+    "cht": 0.0020431149750947952,
+    "egt": 0.01611955836415291,
+    "oilPressure": 0.013322034850716591,
+    "oilTemperature": 0.002182977506890893,
+    "fuelFlow": 0.011258269660174847,
+    "vibration": 0.11278991401195526,
+    "batteryVoltage": 0.13593286275863647,
+    "alternatorCurrent": 0.030551787465810776,
+    "throttle": 0.009739113040268421,
+    "chtResidual": 0.11515848338603973,
+    "egtResidual": 0.1655411571264267,
+    "oilPressureResidual": 0.09721510857343674,
+    "oilTemperatureResidual": 0.06770899891853333,
+    "vibrationResidual": 0.1994258463382721,
+    "fuelFlowResidual": 0.015725253149867058
   }
 }

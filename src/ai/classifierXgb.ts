@@ -5,21 +5,19 @@
 // original pattern this is copied from. Drop this file into src/ai/, then
 // wire it in per the integration notes (useAIInsight.ts).
 
-import * as ort from "onnxruntime-web";
+import { ort, MODEL_BASE } from "./ortRuntime";
 import { buildFeatureVector } from "./features";
 import { FaultPrediction } from "./types";
 import { Telemetry } from "../types";
 
-const MODEL_URL = "/models/ai/classifier_xgb/model.onnx";
-const META_URL = "/models/ai/classifier_xgb/meta.json";
+const MODEL_URL = `${MODEL_BASE}/classifier_xgb/model.onnx`;
+const META_URL = `${MODEL_BASE}/classifier_xgb/meta.json`;
 
 let session: ort.InferenceSession | null = null;
 let ioNames: { input: string; probabilities: string } | null = null;
 let labels: string[] | null = null;
 let loadPromise: Promise<boolean> | null = null;
 
-ort.env.wasm.wasmPaths = "/ort/";
-ort.env.wasm.numThreads = 1;
 
 export function loadClassifierXgbModel(): Promise<boolean> {
   if (loadPromise) return loadPromise;

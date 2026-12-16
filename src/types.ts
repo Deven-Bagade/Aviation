@@ -58,12 +58,38 @@ export type Telemetry = {
   brakeTorque?: number;
   loadFraction?: number;
   bsfc?: number;
+
+  /* Attached by the dynamic physics twin (src/ai/physicsResidual.ts) */
+  expected?: {
+    cht: number;
+    egt: number;
+    oilPressure: number;
+    oilTemperature: number;
+    vibration: number;
+    fuelFlow: number;
+  };
+  residuals?: {
+    chtResidual: number;
+    egtResidual: number;
+    oilPressureResidual: number;
+    oilTemperatureResidual: number;
+    vibrationResidual: number;
+    fuelFlowResidual: number;
+  };
+};
+
+export type HealthSubsystem = {
+  key: "THERMAL" | "LUBRICATION" | "MECHANICAL" | "FUEL" | "ELECTRICAL";
+  label: string;
+  score: number;
+  detail: string;
 };
 
 export type Health = {
   ehi: number;
 
   state:
+    | "STANDBY"
     | "NORMAL"
     | "WARNING"
     | "DEGRADED"
@@ -74,6 +100,8 @@ export type Health = {
 
   rulHours: number;
   degradation: number;
+
+  subsystems: HealthSubsystem[];
 };
 
 /*
